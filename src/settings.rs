@@ -87,16 +87,25 @@ pub enum PlayerBarVis {
     Off,
     Spectrum,
     Waveform,
+    Capsules,
+    Softwaves,
+    Dusk,
+    Piano,
+    Snow,
 }
 
 impl PlayerBarVis {
-    /// The mode a click on the player bar moves to: spectrum, waveform,
-    /// then off, as Winamp's visualizer cycles.
+    /// The mode a click on the player bar moves to.
     pub fn next(self) -> Self {
         match self {
             Self::Off => Self::Spectrum,
             Self::Spectrum => Self::Waveform,
-            Self::Waveform => Self::Off,
+            Self::Waveform => Self::Capsules,
+            Self::Capsules => Self::Softwaves,
+            Self::Softwaves => Self::Dusk,
+            Self::Dusk => Self::Piano,
+            Self::Piano => Self::Snow,
+            Self::Snow => Self::Off,
         }
     }
 }
@@ -310,6 +319,9 @@ pub struct Settings {
     /// Dark, as before this setting existed.
     #[serde(skip_serializing_if = "fastframe_theme::Pair::is_default")]
     pub theme_pair: crate::theme::ThemePair,
+    /// Colours picked in Settings, laid over whichever theme is shown.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub colour_overrides: std::collections::BTreeMap<String, [u8; 4]>,
     pub home: HomeSettings,
     /// Tint the interface with the colour of the playing album's art.
     pub accent_from_art: bool,
@@ -515,6 +527,7 @@ impl Default for Settings {
             custom_theme_cache: None,
             system_theme_cache: None,
             theme_pair: crate::theme::ThemePair::default(),
+            colour_overrides: std::collections::BTreeMap::new(),
             home: HomeSettings::default(),
             accent_from_art: true,
             player_bar_vis: PlayerBarVis::Off,
@@ -2108,5 +2121,85 @@ mod session_tests {
         );
         assert!(crate::util::temporary_files(path.parent().unwrap()).is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+// ---- Colour picks ----
+
+/// The colours the Settings page offers: key, name, and what it paints.
+pub const COLOUR_SLOTS: [(&str, &str, &str); 17] = [
+    ("window", "Window", "The page background."),
+    ("panel", "Panels", "The sidebar, player bar and side panels."),
+    ("surface", "Surface", "Cards, rows and text fields."),
+    ("surface_hover", "Surface (hovered)", "Cards and rows under the pointer."),
+    ("surface_active", "Surface (pressed)", "Cards and rows being clicked."),
+    ("outline", "Outline", "Thin borders and dividers."),
+    ("text", "Text", "Titles and main text."),
+    ("secondary", "Secondary text", "Artist names and smaller text."),
+    ("dim", "Dim text", "Hints and disabled text."),
+    ("accent", "Accent", "Buttons, sliders and highlights."),
+    ("accent_hover", "Accent (hovered)", "Accent colour under the pointer."),
+    ("on_accent", "Text on accent", "Icons and text drawn on accent buttons."),
+    ("danger", "Danger", "Errors and warnings in red."),
+    ("warning", "Warning", "Cautions."),
+    ("overlay", "Menus and dialogs", "The background of menus and pop-ups."),
+    ("shadow", "Shadow", "Drop shadows."),
+    ("tint", "Page tint", "The wash at the top of pages without album art."),
+];
+
+/// The palette's colour for a key from [`COLOUR_SLOTS`].
+pub(crate) fn palette_colour(palette: &crate::theme::Palette, key: &str) -> Option<egui::Color32> {
+    Some(match key {
+        "window" => palette.window,
+        "panel" => palette.panel,
+        "surface" => palette.surface,
+        "surface_hover" => palette.surface_hover,
+        "surface_active" => palette.surface_active,
+        "outline" => palette.outline,
+        "text" => palette.text,
+        "secondary" => palette.secondary,
+        "dim" => palette.dim,
+        "accent" => palette.accent,
+        "accent_hover" => palette.accent_hover,
+        "on_accent" => palette.on_accent,
+        "danger" => palette.danger,
+        "warning" => palette.warning,
+        "overlay" => palette.overlay,
+        "shadow" => palette.shadow,
+        "tint" => palette.tint,
+        _ => return None,
+    })
+}
+
+impl Settings {
+    /// `palette` with the colours picked in Settings laid over it.
+    pub(crate) fn with_colour_overrides(
+        &self,
+        mut palette: crate::theme::Palette,
+    ) -> crate::theme::Palette {
+        for (key, [r, g, b, a]) in &self.colour_overrides {
+            let colour = egui::Color32::from_rgba_unmultiplied(*r, *g, *b, *a);
+            match key.as_str() {
+                "window" => palette.window = colour,
+                "panel" => palette.panel = colour,
+                "surface" => palette.surface = colour,
+                "surface_hover" => palette.surface_hover = colour,
+                "surface_active" => palette.surface_active = colour,
+                "outline" => palette.outline = colour,
+                "text" => palette.text = colour,
+                "secondary" => palette.secondary = colour,
+                "dim" => palette.dim = colour,
+                "accent" => palette.accent = colour,
+                "accent_hover" => palette.accent_hover = colour,
+                "on_accent" => palette.on_accent = colour,
+                "danger" => palette.danger = colour,
+                "warning" => palette.warning = colour,
+                "overlay" => palette.overlay = colour,
+                "shadow" => palette.shadow = colour,
+                "tint" => palette.tint = colour,
+                _ => {}
+            }
+        }
+        palette
     }
 }

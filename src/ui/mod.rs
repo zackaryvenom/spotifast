@@ -91,6 +91,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
+    if FLOATING_PANELS {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, backdrop_colour(&app.palette));
+    }
+    let window_rect = ui.max_rect(); ambient_glow(app, ui);
     player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
@@ -107,7 +112,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if app.show_friends_panel {
             friends::side_panel(app, ui);
         }
+let centre = window_rect;
         central(app, ui);
+player_bar::now_playing_screen(app, ui, centre);
     }
     keep_room_for_panels(app, ctx);
     devices::popup(app, ctx);
@@ -305,7 +312,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(Frame::new().fill(glass(palette.window)).corner_radius(panel_radius()).outer_margin(panel_gaps(true, true, true, true)).shadow(panel_shadow()))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -326,7 +333,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
             if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
-                widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
+                widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, egui::Color32::TRANSPARENT);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             // egui fades a scrolled page's edge into the panel's plain
@@ -901,4 +908,136 @@ mod tests {
             assert_eq!((top.color.r(), top.color.g(), top.color.b()), (0, 0, 0));
         }
     }
+}
+
+// ---- Floating panels ----
+
+/// Set to false to bring back the flat, joined-up window.
+pub(crate) const FLOATING_PANELS: bool = true;
+const PANEL_GAP: i8 = 8;
+
+/// The extra height a bottom bar needs to leave its gap.
+pub(crate) fn panel_gap() -> f32 {
+    if FLOATING_PANELS {
+        f32::from(PANEL_GAP)
+    } else {
+        0.0
+    }
+}
+
+pub(crate) fn panel_radius() -> egui::CornerRadius {
+    if FLOATING_PANELS {
+        egui::CornerRadius::same(12)
+    } else {
+        egui::CornerRadius::ZERO
+    }
+}
+
+/// The gaps around a panel, one for each side that should have one.
+pub(crate) fn panel_gaps(left: bool, right: bool, top: bool, bottom: bool) -> egui::Margin {
+    let gap = |on: bool| if FLOATING_PANELS && on { PANEL_GAP } else { 0 };
+    egui::Margin {
+        left: gap(left),
+        right: gap(right),
+        top: gap(top),
+        bottom: gap(bottom),
+    }
+}
+
+pub(crate) fn panel_shadow() -> egui::Shadow {
+    if FLOATING_PANELS {
+        egui::Shadow {
+            offset: [0, 2],
+            blur: 8,
+            spread: 0,
+            color: egui::Color32::from_black_alpha(40),
+        }
+    } else {
+        egui::Shadow::NONE
+    }
+}
+
+/// The colour behind the panels, seen in the gaps between them.
+fn backdrop_colour(palette: &theme::Palette) -> egui::Color32 {
+    let [r, g, b, _] = palette.window.to_array();
+    let k = if palette.dark { 0.62 } else { 0.9 };
+    egui::Color32::from_rgb(
+        (r as f32 * k) as u8,
+        (g as f32 * k) as u8,
+        (b as f32 * k) as u8,
+    )
+}
+// ---- Ambient glow ----
+
+/// Set to false to turn the cover-colour glow off.
+pub(crate) const AMBIENT_GLOW: bool = true;
+/// How solid the panels stay (1.0 = fully solid). Lower lets more glow show.
+const GLASS_ALPHA: f32 = 0.55;
+/// How strong the glow is.
+const GLOW_STRENGTH: f32 = 1.3;
+/// How long the glow takes to cross over to a new song's colour.
+const GLOW_FADE_SECONDS: f32 = 0.6;
+/// The brightest the glow colour may be, so white text stays readable.
+const GLOW_CEILING: f32 = 0.30;
+
+/// A panel colour made see-through, so the glow behind it shows.
+pub(crate) fn glass(colour: egui::Color32) -> egui::Color32 {
+    if !AMBIENT_GLOW {
+        return colour;
+    }
+    let [r, g, b, a] = colour.to_srgba_unmultiplied();
+    egui::Color32::from_rgba_unmultiplied(r, g, b, (a as f32 * GLASS_ALPHA) as u8)
+}
+
+/// The colour with its brightness held down, keeping its hue.
+fn calm(colour: egui::Color32) -> egui::Color32 {
+    let linear = egui::Rgba::from(colour);
+    let luminance = 0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b();
+    if luminance > GLOW_CEILING {
+        let scaled = linear * (GLOW_CEILING / luminance);
+        egui::Color32::from(egui::Rgba::from_rgb(scaled.r(), scaled.g(), scaled.b()))
+    } else {
+        colour
+    }
+}
+
+/// A wash of the playing cover's colour across the whole window, strongest
+/// at the top left, behind the panels.
+fn ambient_glow(app: &App, ui: &egui::Ui) {
+    if !AMBIENT_GLOW {
+        return;
+    }
+    let ctx = ui.ctx();
+    let target = match app.now_playing_tint() {
+        Some(tint) => calm(tint),
+        None => calm(app.palette.accent),
+    };
+    let [r, g, b, _] = target.to_srgba_unmultiplied();
+    let seconds = crate::motion::seconds(ctx, GLOW_FADE_SECONDS);
+    let channel = |axis: &'static str, value: u8| {
+        ctx.animate_value_with_time(egui::Id::new(("ambient-glow", axis)), f32::from(value), seconds)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    let tint = egui::Color32::from_rgb(channel("r", r), channel("g", g), channel("b", b));
+    let rect = ui.max_rect();
+    let at = |amount: f32| tint.gamma_multiply((amount * GLOW_STRENGTH).min(1.0));
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), at(0.70));
+    mesh.colored_vertex(rect.right_top(), at(0.38));
+    mesh.colored_vertex(rect.right_bottom(), at(0.12));
+    mesh.colored_vertex(rect.left_bottom(), at(0.26));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+// ---- Now-playing screen switch ----
+
+pub(crate) fn now_playing_open(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::new("now-playing-screen-open")))
+        .unwrap_or(false)
+}
+
+pub(crate) fn set_now_playing_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new("now-playing-screen-open"), open));
 }

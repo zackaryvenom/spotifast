@@ -3382,6 +3382,14 @@ pub fn thin_slider(
         }
     });
     if ui.is_rect_visible(rect) {
+        if FANCY_SEEK_BAR && wheel_step.is_none() {
+            let active = response.hovered()
+                || response.has_focus()
+                || response.dragged()
+                || dragging_value.is_some();
+            paint_fancy_slider(ui, palette, rect, shown, active);
+            return event;
+        }
         let active = response.hovered()
             || response.has_focus()
             || response.dragged()
@@ -5140,4 +5148,61 @@ mod tests {
         assert_eq!(meta.options, crate::images::COVER_TEXTURE);
         assert_eq!(meta.options.mipmap_mode, Some(egui::TextureFilter::Linear));
     }
+}
+
+/// Set to false to bring back the plain seek bar.
+const FANCY_SEEK_BAR: bool = true;
+
+/// The seek bar: a soft glow, a fill that fades in from the left, and a
+/// glowing handle.
+fn paint_fancy_slider(ui: &Ui, palette: &Palette, rect: Rect, shown: f32, active: bool) {
+    let enabled = ui.is_enabled();
+    let dim = |colour: Color32| {
+        if enabled {
+            colour
+        } else {
+            colour.gamma_multiply(0.5)
+        }
+    };
+    let painter = ui.painter();
+    let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 6.5));
+    let track = if palette.dark {
+        Color32::from_white_alpha(36)
+    } else {
+        Color32::from_black_alpha(30)
+    };
+    painter.rect_filled(bar, 3.0, track);
+    let filled = Rect::from_min_max(
+        bar.min,
+        pos2(bar.left() + bar.width() * shown.clamp(0.0, 1.0), bar.max.y),
+    );
+    let accent = dim(palette.accent);
+    for (grow, alpha) in [(4.0_f32, 0.06_f32), (2.5, 0.10), (1.2, 0.16)] {
+        painter.rect_filled(
+            filled.expand2(vec2(0.0, grow)),
+            3.0 + grow,
+            accent.gamma_multiply(alpha),
+        );
+    }
+    if filled.width() > 0.5 {
+        let mut mesh = egui::Mesh::default();
+        let faint = accent.gamma_multiply(0.25);
+        mesh.colored_vertex(filled.left_top(), faint);
+        mesh.colored_vertex(filled.right_top(), accent);
+        mesh.colored_vertex(filled.right_bottom(), accent);
+        mesh.colored_vertex(filled.left_bottom(), faint);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    let centre = pos2(filled.right(), bar.center().y);
+    let core = if palette.dark {
+        Color32::WHITE
+    } else {
+        palette.text
+    };
+    let size = if active { 6.5 } else { 5.5 };
+    painter.circle_filled(centre, size + 6.0, accent.gamma_multiply(0.16));
+    painter.circle_filled(centre, size + 3.0, accent.gamma_multiply(0.32));
+    painter.circle_filled(centre, size, dim(core));
 }

@@ -5614,19 +5614,22 @@ impl App {
             }
         }
         let dark = ctx.theme() == egui::Theme::Dark;
-        let palette = self.custom_palette(dark).unwrap_or_else(|| {
+        let base = self.custom_palette(dark).unwrap_or_else(|| {
             if dark {
                 Palette::dark()
             } else {
                 Palette::light()
             }
         });
+        let palette = self.settings.with_colour_overrides(base);
+        let base_id = egui::Id::new("applied-base-palette");
+        let only_picks = ctx.data(|data| data.get_temp::<Palette>(base_id)) == Some(base);
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
             if self.reveal_theme_changes
                 && !self.motion.reduced()
-                && self.applied_dark.is_some()
+                && self.applied_dark.is_some() && !only_picks
                 && !self.settings.winamp_window
             {
                 self.theme_transition.begin(ctx);
@@ -5634,7 +5637,7 @@ impl App {
                     return;
                 }
             }
-            self.palette = palette;
+            self.palette = palette; ctx.data_mut(|data| data.insert_temp(base_id, base));
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
             self.applied_dark = Some(dark);

@@ -1465,6 +1465,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     (PlayerBarVis::Off, gettext(locale, "Off")),
                     (PlayerBarVis::Spectrum, gettext(locale, "Spectrum")),
                     (PlayerBarVis::Waveform, gettext(locale, "Waveform")),
+                    (PlayerBarVis::Capsules, gettext(locale, "Capsules")),
+                    (PlayerBarVis::Softwaves, gettext(locale, "Soft waves")),
+                    (PlayerBarVis::Dusk, gettext(locale, "Dusk gradient")),
+                    (PlayerBarVis::Piano, gettext(locale, "Piano keys")),
+                    (PlayerBarVis::Snow, gettext(locale, "Snowfall")),
                 ];
                 let choice_gap = 6.0;
                 let choices_width = choices
@@ -1656,6 +1661,47 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     },
                 );
             }
+        });
+    }
+
+    if needle.is_empty() {
+        any_visible = true;
+        ui.push_id("colour-settings", |ui| {
+            section(ui, &palette, "Colours", |ui| {
+                theme::subtle(
+                    ui,
+                    &palette,
+                    "Pick a colour to change it at once. Your picks sit on top of the chosen theme.",
+                );
+                ui.add_space(6.0);
+                let mut picks: Vec<(&str, [u8; 4])> = Vec::new();
+                for (key, name, note) in crate::settings::COLOUR_SLOTS {
+                    widgets::setting_row(ui, &palette, name, note, |ui| {
+                        let mut colour = crate::settings::palette_colour(&palette, key)
+                            .unwrap_or(egui::Color32::WHITE);
+                        let before = colour;
+                        egui::color_picker::color_edit_button_srgba(
+                            ui,
+                            &mut colour,
+                            egui::color_picker::Alpha::OnlyBlend,
+                        );
+                        if colour != before {
+                            picks.push((key, colour.to_srgba_unmultiplied()));
+                        }
+                    });
+                }
+                if !picks.is_empty() {
+                    for (key, rgba) in picks {
+                        app.settings.colour_overrides.insert(key.to_string(), rgba);
+                    }
+                    app.mark_settings_dirty();
+                }
+                ui.add_space(6.0);
+                if theme::pill_button(ui, &palette, "Reset colours", false).clicked() {
+                    app.settings.colour_overrides.clear();
+                    app.mark_settings_dirty();
+                }
+            });
         });
     }
 
